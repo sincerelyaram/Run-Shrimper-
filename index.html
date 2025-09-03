@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Run! Shrimper!!</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Baloo+2:wght@400;700&display=swap');
+:root{
+  --accent:#ff6fa3;
+  --accent-2:#ffcf4d;
+  --bg:#05293a;
+  --panel: rgba(255,255,255,0.95);
+}
+html,body{height:100%;margin:0;background:var(--bg);font-family: 'Baloo 2', 'Comic Sans MS', cursive, sans-serif;}
+canvas{display:block; margin:0 auto; background:#9be0ff; image-rendering: pixelated;}
+#startOverlay{
+  position:fixed; inset:0; display:flex; align-items:center; justify-content:center;
+  background: linear-gradient(180deg, rgba(5,41,58,0.88), rgba(2,18,28,0.88));
+  z-index:30; color:#042; padding:20px;
+}
+.panel{
+  width:min(920px, 92vw);
+  background: var(--panel); border-radius:18px; padding:20px;
+  box-shadow: 0 12px 40px rgba(0,0,0,0.45); text-align:center;
+}
+h1.title{ margin:8px 0 6px; font-size:46px; color:var(--accent);}
+p.subtitle{ margin:6px 0 18px; color:#055; font-size:18px; }
+#how{ text-align:left; max-width:720px; margin:10px auto; padding:12px;
+  border-radius:12px; background: linear-gradient(90deg,#fff7f9,#fffef8); color:#123;
+  font-size:16px; line-height:1.5; 
+}
+input#playerName{ padding:10px 12px; font-size:18px; border-radius:10px;
+  border:2px solid #ffd1e5; width:60%;
+}
+button.btn{ padding:10px 18px; font-size:18px; border-radius:12px; border:none;
+  cursor:pointer; background:var(--accent); color:white; margin-left:10px; font-weight:700;
+}
+button.btn:active{ transform: translateY(2px);}
+#hud{ position:fixed; top:12px; left:12px; z-index:20; color:white;
+  font-family: 'Courier New', monospace; text-shadow: 1px 1px 4px rgba(0,0,0,0.6);}
+#hud .line{ font-size:18px; margin-bottom:4px;}
+#gameOver{ position:fixed; inset:0; display:none; align-items:center; justify-content:center;
+  background: rgba(0,0,0,0.65); z-index:40; color:white; padding:12px;
+}
+#gameOver .panel{text-align:center;}
+#leaderboard{ text-align:left; margin-top:10px; max-height:180px; overflow:auto; color:#123;}
+.muted{ color:#445; font-size:14px;}
+</style>
+</head>
+<body>
+<div id="startOverlay">
+  <div class="panel">
+    <h1 class="title">🐚 Welcome to Run! Shrimper!! 🦐</h1>
+    <p class="subtitle">A tiny pixel seaside runner — ready to show the shrimp who's boss?</p>
+    <div id="how">
+      <strong>How to play</strong>
+      <ul>
+        <li>🪨 <strong>Rocks</strong> cost <em>-1 Life</em>.</li>
+        <li>🐸 <strong>Frog</strong> = <em>Instant death</em> on touch.</li>
+        <li>🎣 <strong>Net</strong> appears about every <em>10 seconds</em> — avoid it (it can be fatal).</li>
+        <li>✨ Collect <strong>Pearls</strong> (+1) and <strong>Stars</strong> (+3) for score.</li>
+        <li>Controls: <strong>Space</strong> to jump (double/triple jump = stronger), <strong>← →</strong> or <strong>A D</strong> to move left/right (works in air).</li>
+      </ul>
+    </div>
+    <div style="margin-top:12px;">
+      <input id="playerName" placeholder="Enter your name (will appear on leaderboard)" />
+      <button id="startBtn" class="btn">Let's Go!</button>
+    </div>
+    <p class="muted" style="margin-top:10px;">Tip: try a shorter jump (quick Space taps) to avoid nets and land safely.</p>
+  </div>
+</div>
+
+<canvas id="gameCanvas"></canvas>
+<div id="hud">
+  <div class="line" id="score">Score: 0</div>
+  <div class="line" id="time">Time: 0s</div>
+  <div class="line" id="lives">Lives: 3</div>
+</div>
+
+<div id="gameOver">
+  <div class="panel">
+    <h1 style="color:var(--accent);">Game Over!</h1>
+    <img id="sadShrimp" src="sad_shrimp.png" alt="sad shrimp" style="width:120px;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,0.5)">
+    <p id="finalScore" style="font-size:18px;margin-top:8px;"></p>
+    <p id="finalTime" style="font-size:16px;margin-top:4px;"></p>
+    <div style="margin-top:12px;">
+      <button id="restartBtn" class="btn" style="background:var(--accent-2);color:#012">Play Again</button>
+      <button id="homeBtn" class="btn" style="background:#88d1ff;color:#012;margin-left:8px;">Home</button>
+    </div>
+    <h3 style="color:#025;margin-top:14px">Leaderboard</h3>
+    <div id="leaderboard" class="muted"></div>
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const startOverlay = document.getElementById('startOverlay');
+const startBtn = document.getElementById('startBtn');
+const playerNameInput = document.getElementById('playerName');
+const hud_score = document.getElementById('score');
+const hud_time = document.getElementById('time');
+const hud_lives = document.getElementById('lives');
+const gameOverScreen = document.getElementById('gameOver');
+const finalScoreEl = document.getElementById('finalScore');
+const finalTimeEl = document.getElementById('finalTime');
+const leaderboardEl = document.getElementById('leaderboard');
+const restartBtn = document.getElementById('restartBtn');
+const homeBtn = document.getElementById('homeBtn');
+
+let W = window.innerWidth;
+let H = window.innerHeight;
+canvas.width = W;
+canvas.height = H;
+
+const img = {};
+const ASSETS = {
+  bg: 'bg.png',
+  shrimp: 'shrimp.png',
+  frog: 'frog.png',
+  net: 'net.png',
+  rockS: 'obstacle_rock_small.png',
+  rockL: 'obstacle_rock_large.png',
+  pearl: 'pearl.png',
+  star: 'star.png',
+  sad: 'sad_shrimp.png'
+};
+let loadedCount = 0;
+const toLoad = Object.keys(ASSETS).length;
+for (const k in ASSETS){
+  img[k] = new Image();
+  img[k].src = ASSETS[k];
+  img[k].onload = ()=>{loadedCount++;};
+  img[k].onerror = ()=>{console.warn('Failed load',ASSETS[k]); loadedCount++;};
+}
+
+function randRange(a,b){return a+Math.random()*(b-a);}
+
+let player, obstacles, items, frogs, nets;
+let score, lives, startTime, elapsedSec;
+let gameSpeed, running, playerName;
+let starTimer = 0;
+
+const BASE_SPEED=3;
+const SPEED_RAMP=0.004;
+const OBSTACLE_MIN_MS=2000;
+const OBSTACLE_MAX_MS=3000;
+const NET_INTERVAL_MS=10000;
+const PEARL_MIN_MS=700;
+const PEARL_MAX_MS=1500;
+const STAR_EVERY_SEC=10;
+
+class Player{
+  constructor(){
+    this.w = Math.floor(Math.min(W,900)/12)+6; // کمی بزرگتر
+    this.h = this.w;
+    this.x=80;
+    this.y=H-50-this.h;
+    this.vy=0;
+    this.speed=Math.max(3,Math.floor(W/600));
+    this.jumpCount=0;
+    this.maxJumps=3;
+    this.gravity=0.7;
+  }
+  update(){
+    this.vy+=this.gravity;
+    this.y+=this.vy;
+    if(this.y+this.h>=H-50){this.y=H-50-this.h;this.vy=0;this.jumpCount=0;}
+    if(this.x<8) this.x=8;
+    if(this.x+this.w>W-8) this.x=W-8-this.w;
+  }
+  draw(){
+    if(img.shrimp && img.shrimp.complete) ctx.drawImage(img.shrimp,this.x,this.y,this.w,this.h);
+    else {ctx.fillStyle='#ff8'; ctx.fillRect(this.x,this.y,this.w,this.h);}
+  }
+  jump(){
+    if(this.jumpCount>=this.maxJumps) return;
+    this.jumpCount++;
+    const impulse=7*this.jumpCount;
+    this.vy=-impulse;
+  }
+}
+
+class Entity{
+  constructor(imgKey,w,h){ this.imgKey=imgKey; this.w=w; this.h=h; this.x=W+20; this.y=H-50-this.h; this.vx=0;}
+  update(){this.x-=this.vx;}
+  draw(){
+    const im=img[this.imgKey];
+    if(im && im.complete) ctx.drawImage(im,this.x,this.y,this.w,this.h);
+    else {ctx.fillStyle='#c4c4c4'; ctx.fillRect(this.x,this.y,this.w,this.h);}
+  }
+}
+
+class Rock extends Entity{
+  constructor(isLarge=false){
+    const sz = isLarge ? Math.floor(Math.min(W,900)/12) : Math.floor(Math.min(W,900)/24);
+    const key = isLarge?'rockL':'rockS';
+    super(key,sz,sz);
+    this.vx=gameSpeed;
+  }
+}
+
+class Frog extends Entity{
+  constructor(){
+    const sz=Math.floor(Math.min(W,900)/12);
+    super('frog',sz,sz);
+    this.vx=gameSpeed+0.6;
+  }
+}
+
+class Net{
+  constructor(){
+    this.imgKey='net';
+    this.w=Math.floor(Math.min(W,900)/12);
+    this.h=this.w;
+    this.x=W+20;
+    this.y=80+Math.random()*(H-300);
+    this.vx=gameSpeed+0.8;
+    this.bob=Math.random()*Math.PI*2;
+  }
+  update(){
+    this.x-=this.vx;
+    this.bob+=0.04;
+    this.y+=Math.sin(this.bob)*0.9;
+  }
+  draw(){
+    const im=img[this.imgKey];
+    if(im && im.complete) ctx.drawImage(im,this.x,this.y,this.w,this.h);
+    else {ctx.fillStyle='#88c'; ctx.fillRect(this.x,this.y,this.w,this.h);}
+  }
+}
+
+class Item{
+  constructor(kind){
+    this.kind=kind;
+    this.imgKey=kind;
+    this.w = kind==='star'? Math.floor(Math.min(W,900)/18) : Math.floor(Math.min(W,900)/24);
+    this.h=this.w;
+    this.x=W+20;
+    this.y=80+Math.random()*(H-300);
+    this.vx=gameSpeed+(kind==='star'?1.2:1.0);
+    this.points=(kind==='star')?3:1;
+  }
+  update(){this.x-=this.vx;}
+  draw(){
+    const im=img[this.imgKey];
+    if(im && im.complete) ctx.drawImage(im,this.x,this.y,this.w,this.h);
+    else {ctx.fillStyle='#fff'; ctx.fillRect(this.x,this.y,this.w,this.h);}
+  }
+}
+
+function collides(a,b){ return a.x < b.x+b.w && a.x+a.w > b.x && a.y < b.y+b.h && a.y+a.h > b.y; }
+
+let obstacleTimer=null; let netTimer=null; let pearlTimer=null;
+
+function scheduleNextObstacle(){
+  const delay=randRange(OBSTACLE_MIN_MS,OBSTACLE_MAX_MS);
+  obstacleTimer=setTimeout(()=>{
+    const isLarge=Math.random()<0.3;
+    const r=new Rock(isLarge);
+    r.vx=gameSpeed;
+    obstacles.push(r);
+    scheduleNextObstacle();
+  },delay);
+}
+
+function scheduleNets(){
+  netTimer=setTimeout(()=>{
+    const n=new Net();
+    n.vx=gameSpeed+randRange(0.6,1.2);
+    nets.push(n);
+    scheduleNets();
+  }, NET_INTERVAL_MS*(0.9+Math.random()*0.2));
+}
+
+function schedulePearls(){
+  const delay=randRange(PEARL_MIN_MS,PEARL_MAX_MS);
+  pearlTimer=setTimeout(()=>{
+    if(Math.random()<0.12) items.push(new Item('star'));
+    else items.push(new Item('pearl'));
+    schedulePearls();
+  },delay);
+}
+
+let keys={};
+window.addEventListener('keydown',e=>{ keys[e.code]=true; if(e.code==='Space') e.preventDefault();});
+window.addEventListener('keyup',e=>{ keys[e.code]=false;});
+
+function resetGame(){
+  player=new Player();
+  obstacles=[]; items=[]; frogs=[]; nets=[];
+  score=0; lives=3; startTime=Date.now();
+  gameSpeed=BASE_SPEED; starTimer=0;
+  if(obstacleTimer) clearTimeout(obstacleTimer);
+  if(netTimer) clearTimeout(netTimer);
+  if(pearlTimer) clearTimeout(pearlTimer);
+  scheduleNextObstacle(); scheduleNets(); schedulePearls();
+}
+
+function updateAndDraw(){
+  if(W!==window.innerWidth || H!==window.innerHeight){
+    W=window.innerWidth; H=window.innerHeight; canvas.width=W; canvas.height=H;
+  }
+  gameSpeed+=SPEED_RAMP*(1/60);
+
+  if(img.bg && img.bg.complete){
+    const ih=img.bg.height, iw=img.bg.width;
+    const scale=Math.max(1,H/ih);
+    const sw=Math.floor(iw*scale);
+    const offset=Math.floor((Date.now()/30)%sw);
+    for(let i=-1;i<=Math.ceil(W/sw)+1;i++){
+      ctx.drawImage(img.bg,i*sw-offset,0,sw,H);
+    }
+  } else {ctx.fillStyle='#9be0ff'; ctx.fillRect(0,0,W,H);}
+  ctx.fillStyle='#f0d9a6'; ctx.fillRect(0,H-50,W,50);
+
+  if(keys['ArrowLeft']||keys['KeyA']) player.x-=player.speed*1.5;
+  if(keys['ArrowRight']||keys['KeyD']) player.x+=player.speed*1.5;
+
+  player.update(); player.draw();
+
+  for(let i=obstacles.length-1;i>=0;i--){
+    const o=obstacles[i]; o.vx=gameSpeed; o.update(); o.draw();
+    if(o.x+o.w<-50) obstacles.splice(i,1);
+    else if(collides(player,o)){ lives=Math.max(0,lives-1); obstacles.splice(i,1); if(lives<=0) return endGame();}
+  }
+
+  for(let i=frogs.length-1;i>=0;i--){
+    const f=frogs[i]; f.vx=gameSpeed+0.6; f.update(); f.draw();
+    if(f.x+f.w<-50) frogs.splice(i,1); else if(collides(player,f)) return endGame();
+  }
+
+  for(let i=nets.length-1;i>=0;i--){
+    const n=nets[i]; n.vx=gameSpeed+0.8; n.update(); n.draw();
+    if(n.x+n.w<-60) nets.splice(i,1); else if(collides(player,n)) return endGame();
+  }
+
+  for(let i=items.length-1;i>=0;i--){
+    const it=items[i]; it.vx=gameSpeed+(it.kind==='star'?1.2:1.0); it.update(); it.draw();
+    if(it.x+it.w<-60) items.splice(i,1);
+    else if(collides(player,it)){score+=it.points; items.splice(i,1);}
+  }
+
+  if(Math.random()<0.0025){ const f=new Frog(); f.vx=gameSpeed+0.6; frogs.push(f); }
+
+  hud_score.innerText='Score: '+score;
+  hud_lives.innerText='Lives: '+lives;
+  elapsedSec=Math.floor((Date.now()-startTime)/1000);
+  hud_time.innerText='Time: '+elapsedSec+'s';
+
+  if(running) requestAnimationFrame(updateAndDraw);
+}
+
+startBtn.addEventListener('click',()=>{
+  playerName=(playerNameInput.value||'Player').slice(0,20);
+  startOverlay.style.display='none';
+  resetGame();
+  running=true; updateAndDraw();
+});
+
+window.addEventListener('keydown',(e)=>{ if(e.code==='Space'){ player.jump(); e.preventDefault(); } });
+
+function endGame(){
+  running=false;
+  if(obstacleTimer) clearTimeout(obstacleTimer);
+  if(netTimer) clearTimeout(netTimer);
+  if(pearlTimer) clearTimeout(pearlTimer);
+  finalScoreEl.innerText='Score: '+score;
+  finalTimeEl.innerText='Time: '+elapsedSec+'s';
+  gameOverScreen.style.display='flex';
+  saveScore(); showLeaderboard();
+}
+
+restartBtn.addEventListener('click',()=>{ gameOverScreen.style.display='none'; resetGame(); running=true; updateAndDraw(); });
+homeBtn.addEventListener('click',()=>{ gameOverScreen.style.display='none'; startOverlay.style.display='flex'; });
+
+let scores=JSON.parse(localStorage.getItem('shrimpScores')||'[]');
+function saveScore(){
+  scores.push({name:playerName,score,elapsed:elapsedSec});
+  scores.sort((a,b)=>b.score-a.score); 
+  scores=scores.slice(0,10);
+  localStorage.setItem('shrimpScores',JSON.stringify(scores));
+}
+
+function showLeaderboard(){
+  leaderboardEl.innerHTML='';
+  scores.forEach(s=>{
+    const div=document.createElement('div');
+    div.textContent=`${s.name}: ${s.score} (${s.elapsed}s)`;
+    leaderboardEl.appendChild(div);
+  });
+}
+</script>
+</body>
+</html>
